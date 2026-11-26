@@ -31,6 +31,10 @@ export const FRUITS = [
 ];
 const LAST = FRUITS.length - 1;
 const DROP_KINDS = 5;                 // 落ちてくるのは小さい5種類
+// お邪魔つき：なしを作ると、ほかの誰か1人の箱にみかんくらいの岩が落ちる
+const PEAR = 6, ROCK = 11, ROCK_LIFE = 10; // 岩は受け取った人が10個落とすと割れて消える
+const ROCK_INFO = { name: '岩', r: FRUITS[3].r, c: '#6f6a78', c2: '#aaa4b5' };
+const INFO = (lvl) => (lvl === ROCK ? ROCK_INFO : FRUITS[lvl]);
 const W = 400, H = 560, LINE = 112, DROP_Y = 56;
 const OVER_MS = 2500;                 // ラインを越えた状態がこれだけ続いたらゲームオーバー
 const pointsFor = (lvl) => (lvl * (lvl + 1)) / 2; // 合体してできた果物のレベルで得点（1,3,6,10…）
@@ -61,7 +65,7 @@ const isHost = () => hostId() === S.pid;
 function player(id) { const p = S.room?.players?.[id]; return p ? { id, ...p } : { id, name: '???', color: '#888', online: false }; }
 const stateOf = () => S.room?.state || { phase: 'lobby', game: 0 };
 const curGame = () => S.room?.games?.[gk(stateOf().game)] || null;
-const settings = () => ({ limit: S.room?.meta?.limit ?? 0, mode: S.room?.meta?.mode ?? 'suika' });
+const settings = () => ({ limit: S.room?.meta?.limit ?? 0, mode: S.room?.meta?.mode ?? 'suika', ojama: !!S.room?.meta?.ojama });
 const modeOf = (g) => g?.mode || settings().mode; // ゲーム開始時のモード（途中で設定を変えても影響しない）
 const inGame = (g) => !!g?.order?.includes(S.pid);
 const pdata = (g, id) => g?.ps?.[id] || {};
@@ -80,7 +84,25 @@ function winsTotal() {
 }
 
 // ---------- 果物の絵 ----------
+function drawRock(ctx, x, y, r, ang = 0, left = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  g.addColorStop(0, ROCK_INFO.c2); g.addColorStop(1, ROCK_INFO.c);
+  ctx.fillStyle = g; ctx.strokeStyle = '#4a4552'; ctx.lineWidth = r * 0.07;
+  ctx.beginPath(); // ごつごつした形（当たり判定の円からはみ出さない）
+  const k = [1, .9, .97, .86, .99, .9, .95, .88, 1, .87];
+  k.forEach((m, i) => { const a = (i / k.length) * Math.PI * 2; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r * m, Math.sin(a) * r * m); });
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#4a455299'; ctx.lineWidth = r * 0.05; ctx.beginPath(); // ひび
+  ctx.moveTo(-r * 0.5, -r * 0.2); ctx.lineTo(-r * 0.1, 0); ctx.lineTo(-r * 0.2, r * 0.4); ctx.moveTo(-r * 0.1, 0); ctx.lineTo(r * 0.35, -r * 0.15); ctx.stroke();
+  ctx.restore();
+  if (left > 0) { // 割れるまでの残り
+    ctx.fillStyle = '#fff'; ctx.font = `800 ${r * 0.8}px 'M PLUS Rounded 1c', sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#2a2530'; ctx.lineWidth = 4; ctx.strokeText(left, x, y + 1); ctx.fillText(left, x, y + 1); ctx.textBaseline = 'alphabetic';
+  }
+}
 function drawFruit(ctx, x, y, r, lvl, ang = 0) {
+  if (lvl === ROCK) return drawRock(ctx, x, y, r, ang);
   const f = FRUITS[lvl];
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
@@ -179,7 +201,7 @@ function newLocalGame(seed, restore) {
   };
   if (restore) { // リロード復帰：保存してある盤面と落とした回数から再現
     for (let i = 0; i < restore.drops; i++) { G.cur = G.next; G.next = draw(); }
-    G.drops = restore.drops; G.score = restore.score || 0; G.best = restore.best || 0; G.suika = restore.suika || 0;
+    G.drops = restore.drops; G.score = restore.score || 0; G.best = restore.best || 0; G.suika = restore.suika || 0; G.rocksSent = restore.rocks || 0;
     for (const f of decSnap(restore.snap)) addFruit(G, f.x, f.y, f.lvl, true);
   }
   Events.on(engine, 'collisionStart', (e) => onCollide(G, e));
@@ -187,8 +209,9 @@ function newLocalGame(seed, restore) {
   return G;
 }
 function addFruit(G, x, y, lvl, old = false) {
-  const b = Bodies.circle(x, y, FRUITS[lvl].r, { restitution: 0.15, friction: 0.08, frictionStatic: 0.4, density: 0.0012, slop: 0.02 });
+  const b = Bodies.circle(x, y, INFO(lvl).r, { restitution: 0.15, friction: 0.08, frictionStatic: 0.4, density: 0.0012, slop: 0.02 });
   b.lvl = lvl; b.born = old ? -1e9 : performance.now();
+  if (lvl === ROCK) b.spawn = G.drops; // 何個目の果物のときに来たか
   Composite.add(G.engine.world, b); G.fruits.push(b);
   return b;
 }
@@ -199,7 +222,7 @@ function removeFruit(G, b) {
 }
 function onCollide(G, e) {
   for (const { bodyA: a, bodyB: b } of e.pairs) {
-    if (a.lvl === undefined || a.lvl !== b.lvl || a.gone || b.gone || G.over) continue;
+    if (a.lvl === undefined || a.lvl !== b.lvl || a.lvl === ROCK || a.gone || b.gone || G.over) continue;
     const lvl = a.lvl;
     const x = (a.position.x + b.position.x) / 2, y = (a.position.y + b.position.y) / 2;
     removeFruit(G, a); removeFruit(G, b);
@@ -209,6 +232,7 @@ function onCollide(G, e) {
     const pts = pointsFor(lvl + 1);
     G.score += pts; G.best = Math.max(G.best, lvl + 1); G.dirty = true;
     G.fx.push({ x, y, r: FRUITS[lvl + 1].r, t: 0, c: FRUITS[lvl + 1].c2, txt: `+${pts}` });
+    if (lvl + 1 === PEAR && curGame()?.ojama) sendRock();
     if (lvl + 1 === LAST) {
       G.suika = (G.suika || 0) + 1;
       if (modeOf(curGame()) === 'suika') { if (!G.won) { G.won = true; onWatermelon(); } }
@@ -222,6 +246,9 @@ function dropNow() {
   const x = Math.max(r + 2, Math.min(W - r - 2, G.dropX));
   addFruit(G, x, DROP_Y, G.cur);
   G.cur = G.next; G.next = G.draw(); G.drops++; G.canDrop = false; G.dirty = true;
+  for (const b of [...G.fruits]) { // 寿命が来た岩は割れて消える
+    if (b.lvl === ROCK && G.drops - b.spawn >= ROCK_LIFE) { G.fx.push({ x: b.position.x, y: b.position.y, r: ROCK_INFO.r, t: 0, c: '#8a8494', txt: 'パリン！' }); removeFruit(G, b); }
+  }
   setTimeout(() => { if (S.G === G) G.canDrop = true; }, 550);
   sendState(true);
 }
@@ -236,7 +263,7 @@ function stepGame(now) {
     let n = 0;
     while (G.acc >= 1000 / 60 && n < 3) { Engine.update(G.engine, 1000 / 60); G.acc -= 1000 / 60; n++; }
     // ゲームオーバー判定：落としてから少したった果物が、ラインより上で止まっている
-    const above = G.fruits.some((b) => now - b.born > 1500 && b.position.y - FRUITS[b.lvl].r < LINE && Math.hypot(b.velocity.x, b.velocity.y) < 1.2);
+    const above = G.fruits.some((b) => now - b.born > 1500 && b.position.y - INFO(b.lvl).r < LINE && Math.hypot(b.velocity.x, b.velocity.y) < 1.2);
     G.danger = above ? G.danger + dt : 0;
     if (G.danger > OVER_MS) { G.over = true; G.dirty = true; sendState(true); toast('ゲームオーバー！ ほかの人の結果を待とう'); }
   }
@@ -248,13 +275,47 @@ async function sendState(force = false) {
   const G = S.G, st = stateOf(); if (!G || !S.code || st.phase !== 'play' || !inGame(curGame())) return;
   if (!force && !G.dirty && performance.now() - G.sentAt < 3000) return;
   G.sentAt = performance.now(); G.dirty = false;
-  await S.store.set(`${gamePath()}/ps/${S.pid}`, { score: G.score, best: G.best, suika: G.suika || 0, drops: G.drops, over: G.over, snap: encSnap(G.fruits), at: S.store.now() }).catch(() => {});
+  await S.store.set(`${gamePath()}/ps/${S.pid}`, { score: G.score, best: G.best, suika: G.suika || 0, rocks: G.rocksSent || 0, drops: G.drops, over: G.over, snap: encSnap(G.fruits), at: S.store.now() }).catch(() => {});
 }
 async function onWatermelon() {
   const st = stateOf(); if (st.phase !== 'play') return;
   confetti(160, FRUITS.map((f) => f.c));
   await sendState(true);
   await S.store.update(roomPath(), { 'state/phase': 'result', [`games/${gk(st.game)}/winner`]: S.pid, [`games/${gk(st.game)}/reason`]: 'suika', [`games/${gk(st.game)}/endedAt`]: S.store.now() });
+}
+
+// ---------- お邪魔の岩 ----------
+// 送る：まだプレイ中のほかの人からランダムに1人選んで、その人あての箱に印を置く
+function sendRock() {
+  const G = S.G, g = curGame(), st = stateOf(); if (!G || !g || st.phase !== 'play') return;
+  const now = S.store.now();
+  const targets = g.order.filter((id) => id !== S.pid && !finished(g, id, now));
+  if (!targets.length) return;
+  const to = targets[Math.floor(Math.random() * targets.length)];
+  const key = `${S.pid}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  G.rocksSent = (G.rocksSent || 0) + 1; G.dirty = true;
+  S.store.set(`${gamePath()}/rocks/${to}/${key}`, { from: S.pid, at: now }).catch(() => {});
+  toast(`🪨 なしができた！ ${player(to).name}さんに岩を送りつけた！`);
+}
+// 受け取る：自分あての印を見つけたら、箱の上から岩を落として印を消す
+function receiveRocks() {
+  const G = S.G, g = curGame(); if (!G || !g || stateOf().phase !== 'play') return;
+  const box = g.rocks?.[S.pid]; if (!box) return;
+  // 受け取り済みの印はタブごとに覚えておく（消し忘れが残っても、リロードで二重に落ちないように）
+  const memo = `fruit.rocks.${G.key}`;
+  if (!G.rockSeen) { try { G.rockSeen = new Set(JSON.parse(sessionStorage.getItem(memo) || '[]')); } catch { G.rockSeen = new Set(); } }
+  for (const [key, r] of Object.entries(box)) {
+    if (G.rockSeen.has(key)) continue;
+    G.rockSeen.add(key);
+    try { sessionStorage.setItem(memo, JSON.stringify([...G.rockSeen])); } catch {}
+    S.store.remove(`${gamePath()}/rocks/${S.pid}/${key}`).catch(() => {});
+    if (G.over) continue;
+    const rr = ROCK_INFO.r, x = rr + 4 + Math.random() * (W - rr * 2 - 8);
+    addFruit(G, x, -rr - 10, ROCK); G.dirty = true;
+    G.fx.push({ x, y: rr + 20, r: rr, t: 0, c: '#6f6a78', txt: '🪨' });
+    toast(`🪨 ${player(r?.from).name}さんから岩が落ちてきた！（${ROCK_LIFE}個落とすと割れる）`);
+    if (navigator.vibrate) try { navigator.vibrate([40, 40, 40]); } catch {}
+  }
 }
 
 // ---------- 描画（自分の箱） ----------
@@ -281,7 +342,10 @@ function paintBoard() {
     ctx.beginPath(); ctx.moveTo(x, DROP_Y); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
     if (G.canDrop && started()) drawFruit(ctx, x, DROP_Y, r, G.cur);
   }
-  for (const b of G.fruits) drawFruit(ctx, b.position.x, b.position.y, FRUITS[b.lvl].r, b.lvl, b.angle);
+  for (const b of G.fruits) {
+    if (b.lvl === ROCK) drawRock(ctx, b.position.x, b.position.y, ROCK_INFO.r, b.angle, ROCK_LIFE - (G.drops - b.spawn));
+    else drawFruit(ctx, b.position.x, b.position.y, FRUITS[b.lvl].r, b.lvl, b.angle);
+  }
   // 合体のエフェクト
   for (const f of G.fx) {
     const p = f.t / 700;
@@ -315,7 +379,7 @@ function paintMini(cv, snap, over) {
   ctx.setTransform(dpr * sc, 0, 0, dpr * sc, 0, 0);
   ctx.fillStyle = '#ffe9be'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#e8384f88'; ctx.lineWidth = 6; ctx.setLineDash([16, 12]); ctx.beginPath(); ctx.moveTo(0, LINE); ctx.lineTo(W, LINE); ctx.stroke(); ctx.setLineDash([]);
-  for (const f of decSnap(snap)) { ctx.fillStyle = FRUITS[f.lvl].c; ctx.beginPath(); ctx.arc(f.x, f.y, FRUITS[f.lvl].r, 0, Math.PI * 2); ctx.fill(); }
+  for (const f of decSnap(snap)) { ctx.fillStyle = INFO(f.lvl).c; ctx.beginPath(); ctx.arc(f.x, f.y, INFO(f.lvl).r, 0, Math.PI * 2); ctx.fill(); }
   if (over) { ctx.fillStyle = '#1b1630aa'; ctx.fillRect(0, 0, W, H); }
 }
 function loop(now) {
@@ -365,6 +429,7 @@ function rulesHTML(open = false) {
     <div class="score-legend">
       <span>🍉 <b>スイカ勝負</b>：スイカを作ったらその場で勝ち！（出なければスコア勝負）</span>
       <span>🏅 <b>スコア勝負</b>：全員ゲームオーバーまで続けて、スコアが高い人の勝ち</span>
+      <span>🪨 <b>お邪魔つき</b>：なしを作ると、ほかの誰かの箱に岩が落ちる</span>
     </div>
     <p class="muted small">PCは ← → キーで移動、スペースで落とすこともできます。</p>
   </details>`;
@@ -453,6 +518,7 @@ function onRoom(room) {
   if (followRoom(room, GAME, S.code)) { S.unsub?.(); clearInterval(S.tick); return; }
   S.room = room;
   syncLocalGame();
+  receiveRocks();
   render();
 }
 // 部屋の状態に合わせて自分の箱を用意する
@@ -472,7 +538,7 @@ function syncLocalGame() {
 async function sendFinal() {
   const G = S.G; if (!G) return;
   const st = stateOf(); if (!inGame(curGame())) return;
-  await S.store.set(`${gamePath()}/ps/${S.pid}`, { score: G.score, best: G.best, suika: G.suika || 0, drops: G.drops, over: true, snap: encSnap(G.fruits), at: S.store.now() }).catch(() => {});
+  await S.store.set(`${gamePath()}/ps/${S.pid}`, { score: G.score, best: G.best, suika: G.suika || 0, rocks: G.rocksSent || 0, drops: G.drops, over: true, snap: encSnap(G.fruits), at: S.store.now() }).catch(() => {});
 }
 function onTick() {
   if (!S.room) return;
@@ -497,7 +563,7 @@ async function startGame() {
   const n = stateOf().game + 1, now = S.store.now(), startAt = now + 3500, { limit } = settings();
   await S.store.update(roomPath(), {
     state: { phase: 'play', game: n, startAt, endAt: limit ? startAt + limit * 60000 : 0 },
-    [`games/${gk(n)}`]: { order: ids, seed: Math.floor(Math.random() * 2 ** 31), startedAt: Date.now(), mode: settings().mode },
+    [`games/${gk(n)}`]: { order: ids, seed: Math.floor(Math.random() * 2 ** 31), startedAt: Date.now(), mode: settings().mode, ojama: settings().ojama },
   });
 }
 
@@ -585,7 +651,7 @@ function lobbyView() {
     ${rulesHTML(true)}`;
 }
 function lobbyDyn() {
-  const ps = playerList(), host = isHost(), { limit, mode } = settings(), n = onlinePlayers().length, h = hostId();
+  const ps = playerList(), host = isHost(), { limit, mode, ojama } = settings(), n = onlinePlayers().length, h = hostId();
   return `<section class="card">
       <h3>参加メンバー <small>${n}人</small></h3>
       <ul class="plist">${ps.map((p) => `<li class="${p.online ? '' : 'off'}">${avatar(p)}<span class="nm">${esc(p.name)}${p.id === S.pid ? ' <small class="muted">(あなた)</small>' : ''}</span>${p.id === h ? '<span class="tag host">ホスト</span>' : ''}${p.online ? '' : '<span class="muted tiny">切断中</span>'}</li>`).join('')}</ul>
@@ -594,6 +660,11 @@ function lobbyDyn() {
       <h3>勝ち方</h3>
       <div class="seg">${[['suika', '🍉 スイカ勝負'], ['score', '🏅 スコア勝負']].map(([v, l]) => `<button class="seg-btn ${mode === v ? 'on' : ''}" data-action="set-mode" data-v="${v}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>
       <p class="muted small">${mode === 'suika' ? '誰かがスイカを作ったら、その人の勝ちで全員終了' : 'スイカを作っても終わらない。全員がゲームオーバーになるまで続けて、スコアが一番高い人の勝ち'}</p>
+    </section>
+    <section class="card">
+      <h3>お邪魔</h3>
+      <div class="seg">${[[false, 'なし'], [true, '🪨 お邪魔つき']].map(([v, l]) => `<button class="seg-btn ${ojama === v ? 'on' : ''}" data-action="set-ojama" data-v="${v}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+      <p class="muted small">${ojama ? `${icon(PEAR, 18)}なしを作るたびに、ほかの誰か1人（ランダム）の箱に${icon(3, 18)}みかんくらいの岩が落ちる。岩はくっつかず、受け取った人が${ROCK_LIFE}個落とすと割れて消える` : 'ふつうのルール'}</p>
     </section>
     <section class="card">
       <h3>制限時間</h3>
@@ -651,7 +722,7 @@ function resultView() {
     </section>
     <section class="card"><ol class="standings">${rows.map((x, i) => {
       const p = player(x.id);
-      return `<li class="${x.id === S.pid ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatar(p, 'sm')}<span class="nm">${esc(p.name)}${x.id === g.winner ? ' 👑' : ''}</span><span class="fr-best">${icon(x.best || 0, 22)}${x.suika > 1 ? `<small>×${x.suika}</small>` : ''}</span><span class="muted tiny">通算🏆${wins[x.id] || 0}</span><b>${x.score || 0}<small>点</small></b></li>`;
+      return `<li class="${x.id === S.pid ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatar(p, 'sm')}<span class="nm">${esc(p.name)}${x.id === g.winner ? ' 👑' : ''}</span><span class="fr-best">${icon(x.best || 0, 22)}${x.suika > 1 ? `<small>×${x.suika}</small>` : ''}</span>${x.rocks ? `<span class="muted tiny" title="送った岩">🪨${x.rocks}</span>` : ''}<span class="muted tiny">通算🏆${wins[x.id] || 0}</span><b>${x.score || 0}<small>点</small></b></li>`;
     }).join('')}</ol></section>
     <h3 class="sec-title">みんなの箱</h3>
     <div class="fr-gallery">${rows.map((x) => `<figure><canvas class="mini" data-mini="${x.id}"></canvas><figcaption>${esc(player(x.id).name)}</figcaption></figure>`).join('')}</div>
@@ -718,6 +789,7 @@ const actions = {
   'copy-link': copyLink, share: shareLink, leave: leaveRoom,
   'set-limit': (el) => S.store.set(`${roomPath()}/meta/limit`, +el.dataset.v),
   'set-mode': (el) => S.store.set(`${roomPath()}/meta/mode`, el.dataset.v),
+  'set-ojama': (el) => S.store.set(`${roomPath()}/meta/ojama`, el.dataset.v === 'true'),
   start: startGame,
   'to-lobby': () => S.store.update(roomPath(), { 'state/phase': 'lobby' }),
 };
