@@ -124,3 +124,11 @@
   rotate: calc((var(--i) - 1.5) * 10deg); animation: hop 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * .12s);
 }
 .pick-card.g-uno .gc-art > * { transform: scale(.75); }
+
+.game-card.g-life .gc-art, .pick-card.g-life .gc-art { background: linear-gradient(135deg, #2f6b3f, #2a4f7a); }
+.gc-life { position: relative; width: 180px; height: 100px; }
+.gc-life svg { width: 100%; height: 100%; }
+.gc-life i { position: absolute; left: 76px; top: 8px; font-style: normal; font-size: 1.7rem; animation: hop 2.4s ease-in-out infinite; }
+.gc-life b { position: absolute; right: -4px; bottom: -4px; font-size: 2rem; animation: gc-spin 6s linear infinite; }
+@keyframes gc-spin { to { transform: rotate(360deg); } }
+.pick-card.g-life .gc-art > * { transform: scale(.72); }

@@ -71,6 +71,11 @@ const CARDS = [
     desc: '色か数字をそろえて出していくUNO風カードゲーム。残り1枚で「ラスト1！」、言い忘れたら指摘されて2枚追加！',
     art: () => `<div class="gc-uno">${[['#ef4b5f', '7'], ['#2a2340', '+4'], ['#3b82f6', '⇄'], ['#f7b928', '2']].map(([c, t], i) => `<i style="--c:${c};--i:${i}">${t}</i>`).join('')}</div>`,
   },
+  {
+    id: 'life', name: 'じんせいロード', players: '1〜6人', time: '約15〜25分',
+    desc: 'ルーレットをまわして人生を進めるボードゲーム。就職・結婚・マイホーム・株…波乱万丈の人生の末、総資産がいちばん多い人の勝ち！',
+    art: () => `<div class="gc-life"><svg viewBox="0 0 200 110"><path d="M10 95 C 60 95 40 30 100 40 S 150 90 190 20" fill="none" stroke="#463f57" stroke-width="22" stroke-linecap="round"/><path d="M10 95 C 60 95 40 30 100 40 S 150 90 190 20" fill="none" stroke="#fff9" stroke-width="2.5" stroke-dasharray="8 9"/>${['#2fb36b', '#f5b301', '#ff6fae', '#3b82f6', '#e5383b'].map((c, i) => { const p = [[22, 95], [58, 70], [100, 40], [140, 62], [178, 30]][i]; return `<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="${c}" stroke="#fff" stroke-width="2.5"/>`; }).join('')}</svg><i>🚗</i><b>🎡</b></div>`,
+  },
 ];
 function cardLink(c) {
   return `<a class="game-card g-${c.id}" href="${esc(pageUrl(c.id + '.html'))}">

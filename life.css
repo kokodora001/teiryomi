@@ -1,0 +1,226 @@
+/* =============================================================
+   じんせいロード — 追加スタイル（style.css の上に重ねる）
+   ============================================================= */
+body.lf-wide #app { max-width: 1240px; }
+.lf-main { --paper: #fffdf6; --ink: #2a2148; }
+
+/* ---------- ロゴ・ヒーロー ---------- */
+.lf-logo h1 { font-size: 2.3rem; background: linear-gradient(90deg, #ff5a6e, #f7b928, #22c55e, #3b82f6, #a855f7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lf-logo-art { position: relative; width: 150px; height: 128px; margin: 0 auto 4px; }
+.lf-logo-wheel { position: absolute; left: 22px; top: 0; width: 108px; height: 108px; animation: lf-rot 9s linear infinite; }
+.lf-logo-wheel .lf-pointer { display: none; }
+.lf-logo-car { position: absolute; left: 70px; bottom: 0; width: 84px; animation: lf-bob 1.6s ease-in-out infinite; filter: drop-shadow(0 4px 6px #0006); }
+.lf-car-solo { width: 100%; height: auto; display: block; overflow: visible; }
+@keyframes lf-rot { to { transform: rotate(360deg); } }
+@keyframes lf-bob { 50% { transform: translateY(-4px); } }
+.lf-hero { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; padding: 12px 14px; border-radius: 22px; background: linear-gradient(135deg, #2f2560, #1c3a5a); border: 1px solid var(--card-b); }
+.lf-hero .lf-logo-art { width: 104px; height: 90px; margin: 0; flex: none; }
+.lf-hero .lf-logo-wheel { width: 76px; height: 76px; left: 14px; }
+.lf-hero .lf-logo-car { width: 60px; left: 48px; }
+.lf-hero h2 { font-size: 1.35rem; }
+.lf-mini-car { display: inline-block; width: 40px; flex: none; }
+.lf-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 10px; font-size: .78rem; }
+.lf-legend div { display: flex; align-items: center; gap: 6px; }
+.lf-legend i { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c); border: 2.5px solid #fff; display: grid; place-items: center; font-style: normal; font-size: .72rem; box-shadow: 0 2px 4px #0006; }
+
+/* ---------- プレイ画面のレイアウト ---------- */
+.lf-play { display: flex; flex-direction: column; gap: 10px; }
+.lf-board-col { position: relative; }
+.lf-board-wrap {
+  height: min(56vh, 560px); min-height: 320px; overflow: auto; border-radius: 22px; background: #a6dd8e;
+  border: 3px solid #ffffff22; box-shadow: 0 16px 40px -20px #000, inset 0 0 0 1px #0003; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+}
+.lf-board { display: block; }
+.lf-board-tools { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.lf-board-tools button {
+  width: 40px; height: 40px; border-radius: 12px; border: 0; background: #1b1630d9; color: #fff; font: inherit; font-size: 1.1rem; font-weight: 800;
+  cursor: pointer; box-shadow: 0 4px 10px #0007; backdrop-filter: blur(4px);
+}
+.lf-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@media (min-width: 960px) {
+  .lf-play { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+  .lf-board-wrap { height: calc(100vh - 130px); max-height: none; }
+  .lf-side { max-height: calc(100vh - 130px); overflow: auto; padding-right: 2px; scrollbar-width: thin; }
+}
+
+/* ---------- ボード（SVG） ---------- */
+.lf-board text { text-anchor: middle; font-family: 'M PLUS Rounded 1c', system-ui, sans-serif; user-select: none; }
+.lf-board .deco { opacity: .92; }
+.lf-board .lm { filter: drop-shadow(0 4px 3px #0004); }
+.road-edge { fill: none; stroke: #463f57; stroke-width: 54; stroke-linecap: round; stroke-linejoin: round; }
+.road { fill: none; stroke: color-mix(in srgb, var(--rc, #6e6886) 28%, #6e6886); stroke-width: 44; stroke-linecap: round; stroke-linejoin: round; }
+.road-line { fill: none; stroke: #ffffffa8; stroke-width: 3.5; stroke-dasharray: 14 16; stroke-linecap: round; }
+.rsign text { fill: #fff8e8; font-size: 20px; font-weight: 800; }
+.fsign text { fill: #fff; font-size: 16px; font-weight: 800; paint-order: stroke; stroke: #0003; stroke-width: 2px; }
+.sq { cursor: pointer; }
+.sq .sq-ic { dominant-baseline: auto; }
+.sq-lb { fill: #fff; font-size: 14px; font-weight: 800; }
+.sq-lb.big { font-size: 17px; letter-spacing: .08em; }
+.sq-tag { fill: #1d6b3f; font-size: 11px; font-weight: 800; paint-order: stroke; stroke: #ffffffd0; stroke-width: 3px; }
+.stop-ring { transform-box: fill-box; transform-origin: center; animation: lf-rot 10s linear infinite; }
+.sq.ping > circle:not(.stop-ring) { animation: lf-ping .4s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes lf-ping { 40% { transform: scale(1.18); } }
+.cloud { animation: lf-cloud var(--d) ease-in-out infinite alternate; }
+@keyframes lf-cloud { to { opacity: .3; } }
+.car { transition: none; }
+.car .car-tag text { fill: #fff; font-size: 12px; font-weight: 800; paint-order: stroke; stroke: #0004; stroke-width: 2px; }
+.car.cur .car-in { animation: lf-car-bob 1.2s ease-in-out infinite; }
+.car.cur .car-tag rect { stroke: #ffd84d; stroke-width: 3.5; }
+@keyframes lf-car-bob { 50% { transform: translateY(-5px); } }
+.float { font-size: 24px; font-weight: 900; paint-order: stroke; stroke: #fff; stroke-width: 5px; animation: lf-float 1.4s ease-out forwards; }
+@keyframes lf-float { from { transform: translateY(10px); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(-50px); opacity: 0; } }
+
+/* ---------- 手番・スピンボタン ---------- */
+.lf-turn { min-height: 64px; }
+.lf-spin {
+  position: relative; width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border: 0; border-radius: 22px; cursor: pointer; font: inherit; text-align: left;
+  color: #2a1a00; background: linear-gradient(135deg, #ffe15a, #ffb347 55%, #ff8a5c); box-shadow: 0 0 0 3px #fff6, 0 12px 28px -10px #ffb347; animation: lf-glow 1.6s ease-in-out infinite;
+}
+.lf-spin:active { transform: scale(.98); }
+@keyframes lf-glow { 50% { box-shadow: 0 0 0 6px #ffd84d55, 0 16px 34px -10px #ffb347; } }
+.lf-spin-wheel { width: 64px; height: 64px; flex: none; animation: lf-rot 6s linear infinite; }
+.lf-spin-wheel svg { width: 100%; height: 100%; }
+.lf-spin-wheel .lf-pointer { display: none; }
+.lf-spin-txt b { display: block; font-size: 1.3rem; font-weight: 900; }
+.lf-spin-txt small { font-weight: 800; opacity: .75; }
+.lf-turn-who { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 20px; background: color-mix(in srgb, var(--pc) 16%, #ffffff08); border: 2px solid color-mix(in srgb, var(--pc) 55%, transparent); }
+.lf-turn-who .lf-mini-car { width: 52px; animation: lf-bob 1.4s ease-in-out infinite; }
+.lf-turn-who b { display: block; font-size: 1.05rem; }
+.lf-turn-who small { color: var(--muted); font-weight: 700; font-size: .78rem; }
+.db-timer { height: 6px; border-radius: 9px; background: #ffffff12; overflow: hidden; }
+.db-timer.none { display: none; }
+.db-timer i { display: block; height: 100%; width: 100%; background: var(--pc); transition: width .3s linear; }
+.db-timer.warn i { background: #ff5a6e; }
+
+/* ---------- 選択パネル ---------- */
+.lf-choice { padding: 14px; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 14px 34px -14px #000; animation: lf-pop .35s cubic-bezier(.2, 1.4, .5, 1); }
+.lf-choice.watch { opacity: .92; }
+@keyframes lf-pop { from { transform: scale(.9) translateY(10px); opacity: 0; } }
+.lf-ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.lf-ch-head > span { font-size: 2rem; }
+.lf-ch-head b { display: block; font-size: 1.05rem; }
+.lf-ch-head small { display: block; color: #6b6488; font-weight: 700; font-size: .78rem; }
+.lf-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.lf-opts.two { grid-template-columns: 1fr 1fr; }
+.lf-opt {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px 10px; border-radius: 16px; font: inherit; color: var(--ink); cursor: pointer; text-align: center;
+  background: #fff; border: 2px solid color-mix(in srgb, var(--c) 45%, #fff); border-top: 6px solid var(--c); box-shadow: 0 4px 10px -6px #0006; transition: transform .12s;
+}
+.lf-opt:not(:disabled):hover { transform: translateY(-3px); }
+.lf-opt:disabled { cursor: default; }
+.lf-opt .oi { font-size: 2rem; line-height: 1.1; }
+.lf-opt b { font-size: .95rem; }
+.lf-opt small { font-size: .72rem; font-weight: 700; color: #6b6488; line-height: 1.4; }
+.lf-opt.who .avatar { --s: 34px; }
+.lf-choice .btn.ghost { color: #6b6488; }
+.lf-choice .btn.ghost:hover { color: var(--ink); background: #0000000a; }
+.lf-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+.lf-nums button { position: relative; height: 50px; border-radius: 14px; border: 0; background: var(--c); color: #fff; font: inherit; font-size: 1.3rem; font-weight: 900; cursor: pointer; text-shadow: 0 1px 2px #0005; box-shadow: inset 0 -4px 0 #0002; }
+.lf-nums button:disabled { opacity: .35; cursor: default; }
+.lf-nums small { position: absolute; left: 0; right: 0; bottom: 2px; font-size: .55rem; }
+.lf-table { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 6px; }
+.lf-table span { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 10px; background: #f1edf9; font-size: .68rem; font-weight: 800; }
+.lf-table span.up { color: #15803d; } .lf-table span.down { color: #dc2626; }
+.lf-table i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #fff; font-style: normal; display: grid; place-items: center; font-size: .72rem; margin-bottom: 2px; }
+.lf-spin-btn { margin-bottom: 0; }
+.lf-watching { text-align: center; color: #6b6488; font-weight: 800; font-size: .82rem; margin-top: 4px; }
+
+/* ---------- プレイヤー一覧 ---------- */
+.lf-players { display: flex; flex-direction: column; gap: 6px; }
+.lf-pl { padding: 8px 10px 8px; border-radius: 16px; background: var(--card); border: 2px solid transparent; transition: border-color .2s, background .2s; }
+.lf-pl.cur { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); }
+.lf-pl.off { opacity: .55; }
+.lf-pl-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lf-pl-top .lf-mini-car { width: 34px; }
+.lf-pl-top .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.lf-pl.me .nm::after { content: '（あなた）'; font-size: .66rem; color: var(--muted); }
+.lf-money { font-weight: 900; font-size: 1.02rem; color: #ffd84d; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lf-money.neg { color: #ff7a85; font-size: .9rem; }
+.lf-rank { font-size: .7rem; font-weight: 900; background: #ffd84d; color: #3a2a00; padding: 1px 7px; border-radius: 99px; }
+.lf-pl-info { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 3px; font-size: .76rem; font-weight: 700; flex-wrap: wrap; }
+.lf-job small { color: var(--muted); font-weight: 700; margin-left: 2px; }
+.lf-badges { display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
+.lf-badges i { font-style: normal; font-size: .78rem; }
+.lf-badges i.stk { width: 18px; height: 18px; border-radius: 6px; background: var(--c); color: #fff; font-weight: 900; font-size: .66rem; display: grid; place-items: center; }
+.lf-prog { height: 5px; border-radius: 9px; background: #ffffff14; margin-top: 6px; overflow: hidden; }
+.lf-prog i { display: block; height: 100%; background: linear-gradient(90deg, var(--pc), #ffd84d); border-radius: 9px; transition: width .6s; }
+
+/* ---------- できごと ---------- */
+.lf-log-box { background: var(--card); border-radius: 16px; padding: 8px 12px; }
+.lf-log-box summary { cursor: pointer; font-weight: 800; font-size: .85rem; color: var(--muted); }
+.lf-log { list-style: none; padding: 0; margin: 6px 0 0; font-size: .78rem; line-height: 1.7; max-height: 180px; overflow: auto; }
+.lf-log li { border-top: 1px dashed #ffffff14; padding: 2px 0; }
+.lf-log li:first-child { border-top: 0; color: #fff; font-weight: 800; }
+
+/* ---------- ルーレットの演出 ---------- */
+.lf-wheel-ov { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: radial-gradient(circle, #0007, #000a); animation: lf-fade .2s; pointer-events: none; }
+.lf-wheel-ov.out { animation: lf-fade-out .28s forwards; }
+@keyframes lf-fade { from { opacity: 0; } }
+@keyframes lf-fade-out { to { opacity: 0; } }
+.lf-wheel-box { display: flex; flex-direction: column; align-items: center; gap: 10px; animation: lf-pop .35s cubic-bezier(.2, 1.4, .5, 1); }
+.lf-wheel-who { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 99px; background: var(--pc); color: #fff; font-weight: 800; box-shadow: 0 6px 16px #0008; }
+.lf-wheel-who b { font-size: 1.05rem; }
+.lf-wheel-box .lf-wheel { width: min(300px, 78vw); height: auto; filter: drop-shadow(0 20px 30px #000a); overflow: visible; }
+.lf-wheel text { fill: #fff; font-size: 21px; font-weight: 900; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #0003; stroke-width: 2px; font-family: 'M PLUS Rounded 1c', system-ui, sans-serif; }
+.lf-wheel .lf-wheel-n { fill: #2a2148; font-size: 26px; stroke: none; }
+.lf-wheel-ov.done .lf-wheel-n { animation: lf-num .5s cubic-bezier(.2, 1.6, .5, 1); }
+@keyframes lf-num { from { font-size: 8px; } }
+.lf-wheel-ov.done .lf-wheel { animation: lf-flash .6s; }
+@keyframes lf-flash { 30% { filter: drop-shadow(0 0 30px #ffd84d) brightness(1.15); } }
+.lf-pointer { transform-box: fill-box; transform-origin: 50% 0; }
+.lf-pointer.flick { animation: lf-flick .12s; }
+@keyframes lf-flick { 50% { transform: rotate(-16deg); } }
+.lf-wheel .bulb { animation: lf-bulb 1s steps(2) infinite; animation-delay: calc(var(--i) * -.1s); }
+@keyframes lf-bulb { 50% { fill: #ffd84d; } }
+
+/* ---------- イベントカード ---------- */
+.lf-card-ov { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; padding: 16px; background: #0006; backdrop-filter: blur(2px); animation: lf-fade .2s; cursor: pointer; }
+.lf-card-ov.out { animation: lf-fade-out .22s forwards; }
+.lf-card {
+  width: min(330px, 100%); border-radius: 26px; overflow: hidden; background: #fffdf6; color: #2a2148; text-align: center;
+  box-shadow: 0 30px 60px -20px #000, 0 0 0 4px #ffffff30; animation: lf-card-in .45s cubic-bezier(.2, 1.3, .5, 1);
+}
+@keyframes lf-card-in { from { transform: rotateY(80deg) scale(.7); opacity: 0; } }
+.lf-card-top { position: relative; padding: 18px 0 14px; background: radial-gradient(circle at 50% 120%, #ffffff55, transparent 60%), linear-gradient(160deg, color-mix(in srgb, var(--c) 75%, #fff), var(--c)); }
+.lf-card-kind { position: absolute; top: 10px; left: 12px; font-size: .7rem; font-weight: 900; color: #fff; background: #0003; padding: 2px 9px; border-radius: 99px; }
+.lf-card-icon { font-size: 4rem; line-height: 1.1; animation: lf-icon 1.6s ease-in-out infinite; filter: drop-shadow(0 6px 8px #0004); }
+@keyframes lf-icon { 50% { transform: translateY(-6px) rotate(-4deg); } }
+.lf-card-body { padding: 12px 18px 16px; }
+.lf-card-who { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 800; color: #6b6488; }
+.lf-card-n { margin-left: 4px; background: #2a2148; color: #ffd84d; padding: 0 8px; border-radius: 99px; }
+.lf-card h3 { font-size: 1.25rem; margin: 6px 0 4px; }
+.lf-card p { font-size: .9rem; line-height: 1.6; color: #4a4466; font-weight: 700; }
+.lf-delta { font-size: 2.2rem; font-weight: 900; margin-top: 6px; animation: lf-pop .5s .15s backwards cubic-bezier(.2, 1.6, .5, 1); }
+.lf-delta.up { color: #16a34a; } .lf-delta.down { color: #dc2626; }
+.lf-big { font-size: 1.4rem; font-weight: 900; margin-top: 6px; color: var(--c); animation: lf-pop .5s .15s backwards cubic-bezier(.2, 1.6, .5, 1); }
+.lf-lines { list-style: none; padding: 0; margin: 8px 0 0; font-size: .78rem; font-weight: 700; color: #6b6488; line-height: 1.6; }
+.lf-card-bar { height: 5px; background: #0000000d; }
+.lf-card-bar i { display: block; height: 100%; background: var(--c); animation: lf-bar var(--ms) linear forwards; }
+@keyframes lf-bar { from { width: 100%; } to { width: 0; } }
+
+/* ---------- 結果 ---------- */
+.lf-podium { display: flex; justify-content: center; align-items: flex-end; gap: 8px; margin: 6px 0 14px; }
+.lf-pod { flex: 1; max-width: 150px; display: flex; flex-direction: column; align-items: center; gap: 3px; animation: slide-up .6s backwards; min-width: 0; }
+.lf-pod.p1 { animation-delay: .5s; } .lf-pod.p2 { animation-delay: .25s; }
+.lf-pod-car { width: 78px; filter: drop-shadow(0 6px 6px #0006); }
+.lf-pod.p1 .lf-pod-car { width: 96px; animation: lf-bob 1.2s ease-in-out infinite; }
+.lf-pod b { font-size: .9rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-pod-money { font-weight: 900; color: #ffd84d; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.lf-pod-step { width: 100%; display: grid; place-items: center; font-size: 1.6rem; font-weight: 900; border-radius: 14px 14px 0 0; color: #fff; background: linear-gradient(180deg, var(--pc), color-mix(in srgb, var(--pc) 60%, #000)); }
+.lf-pod.p1 .lf-pod-step { height: 96px; } .lf-pod.p2 .lf-pod-step { height: 70px; } .lf-pod.p3 .lf-pod-step { height: 52px; }
+.lf-fin { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.lf-fin-row { padding: 10px 12px; border-radius: 16px; background: #ffffff08; border-left: 5px solid var(--pc); }
+.lf-fin-row.me { background: #ffffff12; }
+.lf-fin-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lf-fin-head .lf-mini-car { width: 34px; }
+.lf-fin-head .nm { font-size: .95rem; }
+.lf-fin-total { margin-left: auto; font-size: 1.15rem; color: #ffd84d; }
+.lf-fin-body { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; margin-top: 6px; font-size: .8rem; }
+.lf-fin-body div { display: flex; justify-content: space-between; gap: 6px; }
+.lf-fin-body b { font-variant-numeric: tabular-nums; }
+.lf-fin-body b.neg { color: #ff7a85; }
+.lf-fin-body .muted { grid-column: 1 / -1; }
+.lf-awards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.lf-awards span { font-size: .7rem; font-weight: 800; background: #ffd84d22; color: #ffd84d; border: 1px solid #ffd84d55; padding: 2px 8px; border-radius: 99px; }
+@media (max-width: 380px) { .lf-fin-body { grid-template-columns: 1fr; } }
