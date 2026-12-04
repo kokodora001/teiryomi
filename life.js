@@ -15,7 +15,7 @@ import {
   ROOM_KEY, joinPlayer, followRoom, switchGame, changeGameBtn,
 } from './common.js';
 import {
-  MAP_W, MAP_H, SQ, ROADS, REGIONS, LANDMARKS, KINDS, START_ID, GOAL_ID, nextOf,
+  MAP_W, MAP_H, SQ, ROADS, REGIONS, LANDMARKS, KINDS, START_ID, GOAL_ID, SEA_Y, nextOf, BOARDS, BOARD_ID, useBoard, WILD, SETTLE_TABLE_WILD,
   JOBS_NORMAL, JOBS_COLLEGE, HOUSES, HOUSE_MULT, TUITION, START_MONEY, STOCK_PRICE, STOCK_DIV, STOCK_SELL,
   INS, ARRIVE_BONUS, KID_BONUS, PET_BONUS, MARRY_GIFT, BABY_GIFT, SETTLE_TABLE,
 } from './life-board.js';
@@ -25,8 +25,10 @@ const GAME = 'life';
 const CAR_COLORS = ['#ff5a6e', '#3b82f6', '#f7b928', '#22c55e', '#a855f7', '#ff8a3d'];
 const MAX_PLAYERS = 6;
 const WHEEL_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
-const DEFAULTS = { timer: 0 };
-const T_WHEEL = 2900, T_HOP = 300, T_CARD = 2600;
+const DEFAULTS = { timer: 0, board: 'normal', wild: false };
+// 演出の長さ（ミリ秒）。URL に ?fast をつけると動作確認用に6倍速
+const SPEED = new URLSearchParams(location.search).has('fast') ? 6 : 1;
+const T_WHEEL = 2900 / SPEED, T_HOP = 300 / SPEED, T_CARD = 2600 / SPEED;
 
 const $app = document.getElementById('app');
 const S = {
@@ -112,7 +114,14 @@ function remainSteps(p) {
   while (id !== GOAL_ID && n < 200) { if (SQ[id].fork && f[id] === undefined) f[id] = 0; id = nextOf(id, f); n++; }
   return n;
 }
-const TOTAL_STEPS = remainSteps(normPs({}));
+const TOTAL = {};
+const totalSteps = () => (TOTAL[BOARD_ID] ??= remainSteps(normPs({})));
+// このゲームのマップに切りかえる（ゲームごとに決まる。ロビーではホストの設定）
+function syncBoard() {
+  const st = stateOf(), g = curGame();
+  if (st.phase === 'lobby') useBoard(settings().board, settings().wild);
+  else useBoard(g?.board || 'normal', !!g?.wild);
+}
 
 // =============================================================
 //  ゲームの手（ctx の上で書きかえ、最後にまとめて保存）
@@ -170,6 +179,19 @@ function land(ctx, id, sq) {
     case 'kid': me.kids = Math.min(8, me.kids + sq.n); c.big = `${'👶'.repeat(sq.n)} 子ども+${sq.n}`; giveAll(BABY_GIFT * sq.n); if (c.lines.length) c.lines.unshift(`みんなから出産祝い ${fmt(BABY_GIFT * sq.n)}ずつ`); break;
     case 'pet': me.pets += 1; c.big = `${sq.icon} ペット+1`; break;
     case 'gift': giveAll(sq.v); break;
+    case 'mult': { // 所持金が○倍
+      const v = sq.f > 1 ? (me.money > 0 ? Math.round(me.money * (sq.f - 1)) : 300) : (me.money > 0 ? -Math.round(me.money * (1 - sq.f)) : -300);
+      money(ctx, id, v); d = v; c.big = sq.f > 1 ? '💰×2' : '💸÷2'; break;
+    }
+    case 'robtop': { // いちばんお金持ちのライバルから30%
+      const rich = others(ctx, id).sort((a, b) => ctx.ps[b].money - ctx.ps[a].money)[0];
+      const v = rich && ctx.ps[rich].money > 0 ? Math.round(ctx.ps[rich].money * 0.3) : 0;
+      if (v) { money(ctx, rich, -v); money(ctx, id, v); d = v; c.lines.push(`${pname(rich)} −${fmt(v)}`); } else c.text = '…でも、ライバルはみんなお金を持っていなかった';
+      break;
+    }
+    case 'payall': { const os = others(ctx, id); for (const o of os) { money(ctx, o, sq.v); money(ctx, id, -sq.v); c.lines.push(`${pname(o)} +${fmt(sq.v)}`); } d = -sq.v * os.length; break; }
+    case 'swapmoney': if (others(ctx, id).length) ctx.pending = { pid: id, type: 'swapmoney', sq: sq.id }; else c.text = 'ライバルがいない…'; break;
+    case 'bet': ctx.pending = { pid: id, type: 'gamble', sq: sq.id, bet: true }; break;
     case 'kidcost': { const v = sq.per * me.kids; money(ctx, id, -v); d = -v; if (!me.kids) c.text += '（子どもがいないので0）'; else c.text += `（${me.kids}人ぶん）`; break; }
     case 'disaster':
       if (me.ins[sq.kind]) { c.text = `${c.text ? c.text + '\n' : ''}🛡️ ${INS[sq.kind].name}で助かった！`; c.good = true; }
@@ -268,10 +290,18 @@ function resolve(ctx, id, val) {
       addLog(ctx, `${pname(id)}と${pname(val)}が職業を交換`);
       break;
     }
+    case 'swapmoney': {
+      if (!ctx.ps[val]) { c.title = '交換しない'; break; }
+      const o = ctx.ps[val], a = me.money, b = o.money;
+      me.money = b; o.money = a;
+      c.icon = '🔀'; c.title = `${pname(val)}さんと所持金を交換！`; c.delta = b - a; c.lines.push(`${pname(val)} ${signed(a - b)}`);
+      addLog(ctx, `🔀 ${pname(id)}と${pname(val)}が所持金を交換`);
+      break;
+    }
     case 'settle': {
       if (val === 'go') { c.icon = '🚗'; c.title = 'このままゴールへ'; c.text = '堅実がいちばん'; break; }
       ctx.pending = { pid: id, type: 'gamble', sq: pd.sq, settle: true };
-      c.icon = '🎲'; c.title = '一発逆転に挑戦！'; c.text = '1〜3：所持金が半分　4〜5：+200万　6〜7：+300万　8：+500万　9：+800万　10：+1500万'; c.waiting = true;
+      c.icon = '🎲'; c.title = '一発逆転に挑戦！'; c.text = settleText(); c.waiting = true;
       break;
     }
     case 'route': {
@@ -296,14 +326,23 @@ function doGamble(ctx, id) {
   const owner = ctx.stocks[n];
   if (owner) { money(ctx, owner, STOCK_DIV); act.div = { pid: owner, v: STOCK_DIV }; }
   let v;
-  if (pd.settle) {
-    const e = SETTLE_TABLE[n - 1];
-    v = e === 'half' ? (me.money > 0 ? -Math.round(me.money / 2) : -100) : e;
+  if (pd.bet) {
+    const stake = betStake(me);
+    v = n % 2 === 0 ? stake : -stake;
+    c.title = n % 2 === 0 ? '勝負に勝った！' : '没収…'; c.icon = n % 2 === 0 ? '🤑' : '😱';
+  } else if (pd.settle) {
+    const e = (WILD ? SETTLE_TABLE_WILD : SETTLE_TABLE)[n - 1];
+    v = e === 'half' ? (me.money > 0 ? -Math.round(me.money / 2) : -100) : e === 'zero' ? (me.money > 0 ? -me.money : -200) : e;
     c.title = v > 0 ? '一発逆転、成功！' : '一発逆転、失敗…'; c.icon = v > 0 ? '🤑' : '😱';
   } else v = sq.table[n - 1];
   money(ctx, id, v); c.delta = v; c.text = `ルーレット ${n} → ${signed(v)}`;
   addLog(ctx, `${pname(id)}：${sq.icon}${signed(v)}`);
   act.card = c;
+}
+const betStake = (p) => Math.max(100, Math.round(Math.max(0, p.money) / 2));
+function settleText() {
+  return WILD ? '1：所持金が0　2〜4：所持金が半分　5：+500万　6：+800万　7：+1000万　8：+1500万　9：+3000万　10：+5000万'
+    : '1〜3：所持金が半分　4〜5：+200万　6〜7：+300万　8：+500万　9：+800万　10：+1500万';
 }
 function doSkip(ctx, id) {
   const me = me$(ctx, id); me.skip = Math.max(0, (me.skip || 0) - 1);
@@ -372,7 +411,7 @@ async function act(fn, key) {
 function autoMove(ctx, id) {
   const p = ctx.ps[id], pd = ctx.pending0;
   if (pd && pd.pid === id) {
-    const def = { job: pd.options?.[0], house: 'none', ins: 'none', stock: 'none', target: others(ctx, id)[0], swap: 'none', settle: 'go' }[pd.type];
+    const def = { job: pd.options?.[0], house: 'none', ins: 'none', stock: 'none', target: others(ctx, id)[0], swap: 'none', swapmoney: 'none', settle: 'go' }[pd.type];
     if (pd.type === 'gamble') return doGamble(ctx, id);
     return resolve(ctx, id, def);
   }
@@ -405,8 +444,8 @@ async function boot() {
   renderHome(code);
 }
 function legendHTML() {
-  const ks = ['pay', 'plus', 'minus', 'family', 'career', 'chance', 'risk', 'shop', 'stop'];
-  const desc = { pay: '給料日（通りすぎてももらえる）', plus: 'お金がもらえる', minus: 'お金をはらう', family: '結婚・子ども・ペット', career: '昇給・転職', chance: 'ギャンブル・株・もう一回', risk: 'ピンチ・1回休み', shop: '保険の窓口', stop: 'ストップ（必ず止まる）' };
+  const ks = ['pay', 'plus', 'minus', 'family', 'career', 'chance', 'risk', 'shop', 'stop', 'wild'];
+  const desc = { pay: '給料日（通りすぎてももらえる）', plus: 'お金がもらえる', minus: 'お金をはらう', family: '結婚・子ども・ペット', career: '昇給・転職', chance: 'ギャンブル・株・もう一回', risk: 'ピンチ・1回休み', shop: '保険の窓口', stop: 'ストップ（必ず止まる）', wild: '激アツ（はげしいモードだけ）' };
   return `<div class="lf-legend">${ks.map((k) => `<div><i style="--c:${KINDS[k].c}">${KINDS[k].icon || ''}</i><span>${desc[k]}</span></div>`).join('')}</div>`;
 }
 function rulesHTML(open = false) {
@@ -509,6 +548,7 @@ function onRoom(room) {
   if (followRoom(room, GAME, S.code)) { S.unsub?.(); return; }
   S.room = room;
   const st = stateOf();
+  syncBoard();
   render();
   if (st.phase === 'play') receiveAct();
   onTick();
@@ -536,12 +576,13 @@ function onTick() {
 async function startGame() {
   const ids = shuffle(onlinePlayers().map((p) => p.id)).slice(0, MAX_PLAYERS);
   if (!ids.length) return;
-  const n = stateOf().game + 1, now = S.store.now();
+  const n = stateOf().game + 1, now = S.store.now(), board = settings().board, wild = !!settings().wild;
+  useBoard(board, wild);
   const ps = Object.fromEntries(ids.map((id) => [id, { pos: START_ID, money: START_MONEY, raise: 0, kids: 0, pets: 0, skip: 0 }]));
   S.seenSeq = 0; S.queue = []; S.disp = null;
   await S.store.update(roomPath(), {
     state: { phase: 'play', game: n, turn: 0, turnAt: now, deadline: settings().timer ? now + settings().timer * 1000 : 0, act: { seq: 0, kind: 'start', at: Date.now() }, pending: null },
-    [`games/${gk(n)}`]: { order: ids, ps, stocks: {}, log: ['🚩 人生のスタート！'], startedAt: Date.now() },
+    [`games/${gk(n)}`]: { order: ids, ps, stocks: {}, log: [`🚩 人生のスタート！（${BOARDS[board].icon}${BOARDS[board].name}マップ${wild ? '・🔥はげしいモード' : ''}）`], startedAt: Date.now(), board, wild },
   });
 }
 
@@ -598,7 +639,7 @@ async function playAct(a) {
       const pay = a.pays?.find((x) => x.i === i);
       if (pay) { floatOnCar(a.pid, `💰+${fmt(pay.v)}`, '#22c55e'); bumpMoney(a.pid, pay.v); SFX.coin(); }
     }
-    await sleep(200);
+    await sleep(200 / SPEED);
   }
   if (a.card) {
     if (a.card.delta > 0) SFX.coin(); else if (a.card.delta < 0) SFX.bad(); else if (SQ[a.path?.at(-1)]?.stop) SFX.stop(); else SFX.pop();
@@ -656,7 +697,7 @@ function spinWheel(n, pid) {
       if (t < 1) return requestAnimationFrame(frame);
       wheelAngle = a % 360;
       num.textContent = n; ov.classList.add('done'); SFX.stop();
-      setTimeout(() => { ov.classList.add('out'); setTimeout(() => { ov.remove(); resolve(); }, 280); }, 650);
+      setTimeout(() => { ov.classList.add('out'); setTimeout(() => { ov.remove(); resolve(); }, 280 / SPEED); }, 650 / SPEED);
     };
     requestAnimationFrame(frame);
   });
@@ -751,16 +792,23 @@ function choiceHTML() {
         (pd.type === 'swap' ? `<button class="btn ghost wide" data-action="choose" data-v="none" ${dis}>交換しない</button>` : '');
       break;
     }
+    case 'swapmoney': {
+      const ids = g.order.filter((id) => id !== cur);
+      body = head('🔀', '誰と所持金を交換する？', `あなたの所持金 ${fmt(p.money)}`) +
+        `<div class="lf-opts">${ids.map((id) => { const q = pstate(g, id); return `<button class="lf-opt who" style="--c:${carColor(g, id)}" data-action="choose" data-v="${id}" ${dis}>${avatar({ ...player(id), color: carColor(g, id) })}<b>${esc(pname(id))}</b><small class="${q.money < 0 ? 'neg' : ''}">${q.money < 0 ? '借金 ' + fmt(-q.money) : fmt(q.money)}</small></button>`; }).join('')}</div>
+        <button class="btn ghost wide" data-action="choose" data-v="none" ${dis}>交換しない</button>`;
+      break;
+    }
     case 'settle':
       body = head('🎲', '最後の大勝負！', `所持金 ${fmt(p.money)}`) +
         `<div class="lf-opts two">
           <button class="lf-opt" style="--c:#22c55e" data-action="choose" data-v="go" ${dis}><span class="oi">🚗</span><b>このままゴール</b><small>堅実がいちばん</small></button>
-          <button class="lf-opt" style="--c:#ef4444" data-action="choose" data-v="bet" ${dis}><span class="oi">🎲</span><b>一発逆転に挑戦</b><small>1〜3：所持金半分／4〜：+200万〜+1500万</small></button>
+          <button class="lf-opt" style="--c:#ef4444" data-action="choose" data-v="bet" ${dis}><span class="oi">🎲</span><b>一発逆転に挑戦</b><small>${WILD ? '1：所持金0／2〜4：半分／5〜：+500万〜+5000万' : '1〜3：所持金半分／4〜：+200万〜+1500万'}</small></button>
         </div>`;
       break;
     case 'gamble':
-      body = head(sq.icon || '🎰', pd.settle ? '一発逆転ルーレット！' : sq.text || 'ルーレットで勝負！') +
-        (pd.settle ? '' : `<div class="lf-table">${sq.table.map((v, i) => `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}"><i style="--c:${WHEEL_COLORS[i]}">${i + 1}</i>${v === 0 ? '±0' : (v > 0 ? '+' : '−') + fmt(Math.abs(v))}</span>`).join('')}</div>`) +
+      body = head(sq.icon || '🎰', pd.settle ? '一発逆転ルーレット！' : sq.text || 'ルーレットで勝負！', pd.bet ? `賭け金 ${fmt(betStake(p))}：偶数（2・4・6・8・10）なら+${fmt(betStake(p))}、奇数なら−${fmt(betStake(p))}` : pd.settle ? settleText() : '') +
+        (pd.settle || pd.bet ? '' : `<div class="lf-table">${sq.table.map((v, i) => `<span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}"><i style="--c:${WHEEL_COLORS[i]}">${i + 1}</i>${v === 0 ? '±0' : (v > 0 ? '+' : '−') + fmt(Math.abs(v))}</span>`).join('')}</div>`) +
         `<button class="btn primary big lf-spin-btn" data-action="gamble" ${dis}>🎡 ルーレットをまわす</button>`;
       break;
     default: return '';
@@ -772,9 +820,9 @@ function choiceHTML() {
 //  ボード（SVG）
 // =============================================================
 function seeded(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-let BOARD_SVG = null;
+const BOARD_SVG = {};
 function boardSVG() {
-  if (BOARD_SVG) return BOARD_SVG;
+  if (BOARD_SVG[BOARD_ID]) return BOARD_SVG[BOARD_ID];
   const rnd = seeded(20261204);
   const roadPts = ROADS.flatMap((r) => r.curve);
   const nearRoad = (x, y, d) => roadPts.some(([rx, ry]) => (rx - x) ** 2 + (ry - y) ** 2 < d * d);
@@ -791,19 +839,20 @@ function boardSVG() {
     bg.push(`<rect x="0" y="${r.y0 - 40}" width="${MAP_W}" height="80" fill="url(#rb${i})"/>`);
   });
   // 海（ゴールのあたり）
-  bg.push(`<path d="M0 3230 Q 120 3200 250 3235 T 520 3240 T 800 3270 T ${MAP_W} 3250 L ${MAP_W} ${MAP_H} L 0 ${MAP_H} Z" fill="#5ec4ea" opacity=".75"/>
-    <path d="M0 3270 Q 150 3250 300 3280 T 620 3290 T ${MAP_W} 3290" fill="none" stroke="#fff" stroke-width="4" opacity=".6" stroke-dasharray="20 14"/>`);
+  const sy = SEA_Y;
+  bg.push(`<path d="M0 ${sy} Q 120 ${sy - 30} 250 ${sy + 5} T 520 ${sy + 10} T 800 ${sy + 40} T ${MAP_W} ${sy + 20} L ${MAP_W} ${MAP_H} L 0 ${MAP_H} Z" fill="#5ec4ea" opacity=".75"/>
+    <path d="M0 ${sy + 40} Q 150 ${sy + 20} 300 ${sy + 50} T 620 ${sy + 60} T ${MAP_W} ${sy + 60}" fill="none" stroke="#fff" stroke-width="4" opacity=".6" stroke-dasharray="20 14"/>`);
   // 草の模様
   defs.push(`<pattern id="grass" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M8 30 l3 -8 l3 8 M30 12 l2 -6 l2 6" stroke="#0000001a" stroke-width="2" fill="none" stroke-linecap="round"/></pattern>`);
-  bg.push(`<rect width="${MAP_W}" height="3220" fill="url(#grass)"/>`);
+  bg.push(`<rect width="${MAP_W}" height="${SEA_Y - 10}" fill="url(#grass)"/>`);
   // 雲
-  for (let i = 0; i < 9; i++) {
-    const x = rnd() * MAP_W, y = 60 + rnd() * 3000, s = 0.6 + rnd() * 0.7;
+  for (let i = 0; i < Math.round(MAP_H / 370); i++) {
+    const x = rnd() * MAP_W, y = 60 + rnd() * (SEA_Y - 230), s = 0.6 + rnd() * 0.7;
     bg.push(`<g class="cloud" style="--d:${(30 + rnd() * 30).toFixed(1)}s" opacity=".55" transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(${s.toFixed(2)})"><ellipse rx="46" ry="16" fill="#fff"/><ellipse cx="-18" cy="-10" rx="22" ry="16" fill="#fff"/><ellipse cx="14" cy="-14" rx="26" ry="20" fill="#fff"/></g>`);
   }
   // 飾り
   const deco = [];
-  for (let k = 0; k < 520 && deco.length < 150; k++) {
+  for (let k = 0; k < MAP_H / 6.4 && deco.length < MAP_H / 22; k++) {
     const x = 30 + rnd() * (MAP_W - 60), y = 40 + rnd() * (MAP_H - 140);
     if (nearRoad(x, y, 62) || nearLm(x, y)) continue;
     if (deco.some((d) => (d.x - x) ** 2 + (d.y - y) ** 2 < 55 * 55)) continue;
@@ -827,7 +876,7 @@ function boardSVG() {
   const sqSVG = SQ.map((s) => squareSVG(s)).join('');
   defs.push(`<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".3"/></filter>`);
   for (const [k, v] of Object.entries(KINDS)) defs.push(`<radialGradient id="kg-${k}" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="${v.c}"/><stop offset="1" stop-color="${v.c}"/></radialGradient>`);
-  BOARD_SVG = `<svg id="board" class="lf-board" viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg">
+  BOARD_SVG[BOARD_ID] = `<svg id="board" class="lf-board" viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg">
     <defs>${defs.join('')}</defs>
     <g class="bg">${bg.join('')}</g>
     <g class="decos">${decoSVG}${lmSVG}</g>
@@ -837,7 +886,7 @@ function boardSVG() {
     <g id="cars"></g>
     <g id="floats"></g>
   </svg>`;
-  return BOARD_SVG;
+  return BOARD_SVG[BOARD_ID];
 }
 function squareSVG(s) {
   const isStop = s.stop && s.id !== START_ID && s.id !== GOAL_ID;
@@ -854,10 +903,12 @@ function squareSVG(s) {
   const r = isStop ? 32 : 26;
   return `<g class="sq ${isStop ? 'stop' : ''} k-${s.k}" data-sq="${s.id}" transform="translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})">
     ${isStop ? `<circle r="${r + 8}" fill="none" stroke="#ffd84d" stroke-width="4" stroke-dasharray="6 5" class="stop-ring"/>` : ''}
+    ${s.k === 'wild' ? `<circle r="${r + 7}" class="wild-ring"/>` : ''}
     <circle r="${r}" fill="url(#kg-${s.k})" stroke="#fff" stroke-width="4" filter="url(#sh)"/>
     <text class="sq-ic" y="${isStop ? 10 : 8}" font-size="${isStop ? 28 : 23}">${s.icon}</text>
     ${isStop ? `<g transform="translate(0 ${r + 22})"><rect x="${-(s.title.length * 8 + 14)}" y="-13" width="${s.title.length * 16 + 28}" height="24" rx="12" fill="#e5383b" stroke="#fff" stroke-width="3"/><text class="sq-lb" y="4">${esc(s.title)}</text></g>` : ''}
     ${s.t === 'pay' && !isStop ? `<text class="sq-tag" y="${r + 16}">給料日</text>` : ''}
+    ${s.k === 'wild' ? `<text class="sq-tag wild" y="${r + 17}">激アツ</text>` : ''}
   </g>`;
 }
 
@@ -1087,12 +1138,20 @@ function lobbyDyn() {
       <p class="muted tiny">車の色と順番はスタート時にランダムで決まります</p>
     </section>
     <section class="card">
-      <h3>1手の制限時間${host ? '' : ' <small class="muted">（ホストが設定します）</small>'}</h3>
+      <h3>マップ${host ? '' : ' <small class="muted">（ホストが設定します）</small>'}</h3>
+      <div class="lf-maps">${Object.entries(BOARDS).map(([k, b]) => `<button class="lf-map ${s.board === k ? 'on' : ''}" data-action="set" data-k="board" data-v='"${k}"' ${host ? '' : 'disabled'}><span>${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></button>`).join('')}</div>
+    </section>
+    <section class="card">
+      <h3>お金の動き</h3>
+      <div class="lf-maps">${[[false, '🙂', 'ふつう', 'コツコツ働いて貯めるのが大事'], [true, '🔥', 'はげしい', 'お金が3倍で動き、激アツマス（所持金2倍・半分・交換・怪盗など）が4マスに1つ。最後まで大逆転あり！']].map(([v, i, n, d]) => `<button class="lf-map ${!!s.wild === v ? 'on' : ''} ${v ? 'wild' : ''}" data-action="set" data-k="wild" data-v="${v}" ${host ? '' : 'disabled'}><span>${i}</span><b>${n}</b><small>${d}</small></button>`).join('')}</div>
+    </section>
+    <section class="card">
+      <h3>1手の制限時間</h3>
       <div class="seg">${[[0, 'なし'], [30, '30秒'], [60, '60秒']].map(([v, l]) => `<button class="seg-btn ${s.timer === v ? 'on' : ''}" data-action="set" data-k="timer" data-v="${v}" ${host ? '' : 'disabled'}>${l}</button>`).join('')}</div>
       <p class="muted small">${s.timer ? `${s.timer}秒たつと自動でルーレットをまわし、選択はいちばん無難なものを選びます` : 'じっくり考えてOK（切断した人の番はホストが自動で進めます）'}</p>
     </section>
     ${host
-      ? `<button class="btn primary big" data-action="start">${n === 1 ? 'ひとりで人生スタート' : '人生スタート！'}<small>だいたい15〜25分で遊べます</small></button>`
+      ? `<button class="btn primary big" data-action="start">${n === 1 ? 'ひとりで人生スタート' : '人生スタート！'}<small>${BOARDS[s.board]?.icon || ''} ${BOARDS[s.board]?.name || ''}マップ${s.wild ? '・🔥はげしい' : ''}：${s.board === 'long' ? '3人で30分くらい' : '3人で15〜20分くらい'}</small></button>`
       : `<div class="waiting">ホストの ${esc(player(h).name)} さんの開始を待っています<span class="dots"></span></div>`}${isHost() ? changeGameBtn() : ''}`;
 }
 
@@ -1137,7 +1196,7 @@ function updatePlayers() {
   const html = g.order.map((id) => {
     const p = pstate(g, id), col = carColor(g, id), m = S.disp.money[id] ?? p.money;
     const myStocks = Object.entries(stocks).filter(([, o]) => o === id).map(([n]) => n);
-    const prog = p.retired ? 100 : Math.round((1 - remainSteps(p) / TOTAL_STEPS) * 100);
+    const prog = p.retired ? 100 : Math.round((1 - remainSteps(p) / totalSteps()) * 100);
     const house = p.house ? HOUSES.find((h) => h.id === p.house) : null;
     return `<div class="lf-pl ${id === cur ? 'cur' : ''} ${player(id).online ? '' : 'off'} ${id === S.pid ? 'me' : ''}" style="--pc:${col}">
       <div class="lf-pl-top">
@@ -1182,7 +1241,7 @@ function resultView() {
   return `<section class="final-head lf-final-head">
       <div class="trophy">🏆</div>
       <h2>${rk[0] === S.pid ? 'あなたが大富豪！' : `${esc(pname(rk[0]))} さんが大富豪！`}</h2>
-      <p class="muted small">第${stateOf().game}回 人生の決算</p>
+      <p class="muted small">第${stateOf().game}回 人生の決算（${BOARDS[g.board || 'normal']?.icon || ''}${BOARDS[g.board || 'normal']?.name || ''}マップ${g.wild ? '・🔥はげしいモード' : ''}）</p>
     </section>
     <section class="lf-podium">${podium}</section>
     <section class="card"><h3>決算のくわしい内訳</h3>

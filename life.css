@@ -224,3 +224,23 @@ body.lf-wide #app { max-width: 1240px; }
 .lf-awards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .lf-awards span { font-size: .7rem; font-weight: 800; background: #ffd84d22; color: #ffd84d; border: 1px solid #ffd84d55; padding: 2px 8px; border-radius: 99px; }
 @media (max-width: 380px) { .lf-fin-body { grid-template-columns: 1fr; } }
+
+/* ---------- マップ選び ---------- */
+.lf-maps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lf-map {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: 16px; font: inherit; color: var(--text); text-align: center;
+  background: #ffffff08; border: 2px solid var(--card-b); cursor: pointer; transition: border-color .2s, background .2s, transform .12s;
+}
+.lf-map span { font-size: 1.8rem; }
+.lf-map b { font-size: 1rem; }
+.lf-map small { font-size: .72rem; color: var(--muted); font-weight: 700; line-height: 1.5; }
+.lf-map.on { border-color: #ffd84d; background: #ffd84d1a; box-shadow: 0 0 0 3px #ffd84d22; }
+.lf-map:disabled { cursor: default; }
+.lf-map:not(:disabled):hover { transform: translateY(-2px); }
+
+/* ---------- はげしいモード ---------- */
+.wild-ring { fill: none; stroke: #ff3d00; stroke-width: 5; stroke-dasharray: 4 6; filter: drop-shadow(0 0 6px #ff7a00); transform-box: fill-box; transform-origin: center; animation: lf-wild 1.4s ease-in-out infinite; }
+@keyframes lf-wild { 50% { stroke: #ffd84d; transform: scale(1.08) rotate(20deg); } }
+.sq-tag.wild { fill: #c2410c; }
+.lf-map.wild.on { border-color: #ff7a00; background: linear-gradient(160deg, #ff3d0026, #ffd84d14); box-shadow: 0 0 0 3px #ff7a0033; }
+.lf-opt small.neg { color: #dc2626; }
