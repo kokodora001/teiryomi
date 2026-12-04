@@ -25,7 +25,7 @@ const GAME = 'life';
 const CAR_COLORS = ['#ff5a6e', '#3b82f6', '#f7b928', '#22c55e', '#a855f7', '#ff8a3d'];
 const MAX_PLAYERS = 6;
 const WHEEL_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
-const DEFAULTS = { timer: 0, board: 'normal', wild: false };
+const DEFAULTS = { timer: 0, board: 'normal', wild: false, shuffle: true };
 // 演出の長さ（ミリ秒）。URL に ?fast をつけると動作確認用に6倍速
 const SPEED = new URLSearchParams(location.search).has('fast') ? 6 : 1;
 const T_WHEEL = 2900 / SPEED, T_HOP = 300 / SPEED, T_CARD = 2600 / SPEED;
@@ -120,7 +120,7 @@ const totalSteps = () => (TOTAL[BOARD_ID] ??= remainSteps(normPs({})));
 function syncBoard() {
   const st = stateOf(), g = curGame();
   if (st.phase === 'lobby') useBoard(settings().board, settings().wild);
-  else useBoard(g?.board || 'normal', !!g?.wild);
+  else useBoard(g?.board || 'normal', !!g?.wild, g?.seed || 0);
 }
 
 // =============================================================
@@ -577,12 +577,13 @@ async function startGame() {
   const ids = shuffle(onlinePlayers().map((p) => p.id)).slice(0, MAX_PLAYERS);
   if (!ids.length) return;
   const n = stateOf().game + 1, now = S.store.now(), board = settings().board, wild = !!settings().wild;
-  useBoard(board, wild);
+  const seed = settings().shuffle ? 1 + Math.floor(Math.random() * 2 ** 31) : 0; // マスの並び（0 = いつも同じ）
+  useBoard(board, wild, seed);
   const ps = Object.fromEntries(ids.map((id) => [id, { pos: START_ID, money: START_MONEY, raise: 0, kids: 0, pets: 0, skip: 0 }]));
   S.seenSeq = 0; S.queue = []; S.disp = null;
   await S.store.update(roomPath(), {
     state: { phase: 'play', game: n, turn: 0, turnAt: now, deadline: settings().timer ? now + settings().timer * 1000 : 0, act: { seq: 0, kind: 'start', at: Date.now() }, pending: null },
-    [`games/${gk(n)}`]: { order: ids, ps, stocks: {}, log: [`🚩 人生のスタート！（${BOARDS[board].icon}${BOARDS[board].name}マップ${wild ? '・🔥はげしいモード' : ''}）`], startedAt: Date.now(), board, wild },
+    [`games/${gk(n)}`]: { order: ids, ps, stocks: {}, log: [`🚩 人生のスタート！（${BOARDS[board].icon}${BOARDS[board].name}マップ${wild ? '・🔥はげしい' : ''}${seed ? '・🎲マスはランダム' : ''}）`], startedAt: Date.now(), board, wild, seed },
   });
 }
 
@@ -1142,6 +1143,10 @@ function lobbyDyn() {
       <div class="lf-maps">${Object.entries(BOARDS).map(([k, b]) => `<button class="lf-map ${s.board === k ? 'on' : ''}" data-action="set" data-k="board" data-v='"${k}"' ${host ? '' : 'disabled'}><span>${b.icon}</span><b>${b.name}</b><small>${b.desc}</small></button>`).join('')}</div>
     </section>
     <section class="card">
+      <h3>マスの並び</h3>
+      <div class="lf-maps">${[[true, '🎲', '毎回ランダム', '道とストップマスはそのままで、イベントのマスが毎回入れかわる。何度遊んでも新しい人生！'], [false, '📌', 'いつも同じ', '毎回同じマス。作戦を練りたい人向け']].map(([v, i, n, d]) => `<button class="lf-map ${!!s.shuffle === v ? 'on' : ''}" data-action="set" data-k="shuffle" data-v="${v}" ${host ? '' : 'disabled'}><span>${i}</span><b>${n}</b><small>${d}</small></button>`).join('')}</div>
+    </section>
+    <section class="card">
       <h3>お金の動き</h3>
       <div class="lf-maps">${[[false, '🙂', 'ふつう', 'コツコツ働いて貯めるのが大事'], [true, '🔥', 'はげしい', 'お金が3倍で動き、激アツマス（所持金2倍・半分・交換・怪盗など）が4マスに1つ。最後まで大逆転あり！']].map(([v, i, n, d]) => `<button class="lf-map ${!!s.wild === v ? 'on' : ''} ${v ? 'wild' : ''}" data-action="set" data-k="wild" data-v="${v}" ${host ? '' : 'disabled'}><span>${i}</span><b>${n}</b><small>${d}</small></button>`).join('')}</div>
     </section>
@@ -1151,7 +1156,7 @@ function lobbyDyn() {
       <p class="muted small">${s.timer ? `${s.timer}秒たつと自動でルーレットをまわし、選択はいちばん無難なものを選びます` : 'じっくり考えてOK（切断した人の番はホストが自動で進めます）'}</p>
     </section>
     ${host
-      ? `<button class="btn primary big" data-action="start">${n === 1 ? 'ひとりで人生スタート' : '人生スタート！'}<small>${BOARDS[s.board]?.icon || ''} ${BOARDS[s.board]?.name || ''}マップ${s.wild ? '・🔥はげしい' : ''}：${s.board === 'long' ? '3人で30分くらい' : '3人で15〜20分くらい'}</small></button>`
+      ? `<button class="btn primary big" data-action="start">${n === 1 ? 'ひとりで人生スタート' : '人生スタート！'}<small>${BOARDS[s.board]?.icon || ''} ${BOARDS[s.board]?.name || ''}マップ${s.wild ? '・🔥はげしい' : ''}${s.shuffle ? '・🎲ランダム' : ''}：${s.board === 'long' ? '3人で30分くらい' : '3人で15〜20分くらい'}</small></button>`
       : `<div class="waiting">ホストの ${esc(player(h).name)} さんの開始を待っています<span class="dots"></span></div>`}${isHost() ? changeGameBtn() : ''}`;
 }
 
@@ -1241,7 +1246,7 @@ function resultView() {
   return `<section class="final-head lf-final-head">
       <div class="trophy">🏆</div>
       <h2>${rk[0] === S.pid ? 'あなたが大富豪！' : `${esc(pname(rk[0]))} さんが大富豪！`}</h2>
-      <p class="muted small">第${stateOf().game}回 人生の決算（${BOARDS[g.board || 'normal']?.icon || ''}${BOARDS[g.board || 'normal']?.name || ''}マップ${g.wild ? '・🔥はげしいモード' : ''}）</p>
+      <p class="muted small">第${stateOf().game}回 人生の決算（${BOARDS[g.board || 'normal']?.icon || ''}${BOARDS[g.board || 'normal']?.name || ''}マップ${g.wild ? '・🔥はげしい' : ''}${g.seed ? '・🎲ランダム' : ''}）</p>
     </section>
     <section class="lf-podium">${podium}</section>
     <section class="card"><h3>決算のくわしい内訳</h3>

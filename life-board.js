@@ -277,12 +277,35 @@ export const WILD_POOL = [
   W('money', '🛢️', '庭から石油がわいた！', { v: 800 }),
 ];
 const WILD_SCALE = { money: 3, gift: 3, target: 3, disaster: 2, kidcost: 2, gamble: 3 };
-function wildify(b) {
-  let n = 0, j = 0;
+// 結婚・マイホームより前にあるマス（スタートからそのストップマスを通らずに行けるマス）
+function preSets(SQ, start) {
+  const walk = (kind) => {
+    const seen = new Set(), st = [start];
+    while (st.length) { const id = st.pop(); if (seen.has(id) || SQ[id].kind === kind) continue; seen.add(id); st.push(...SQ[id].next); }
+    return seen;
+  };
+  return { marry: walk('marry'), house: walk('house') };
+}
+function wildify(b, seed = 0) {
+  const elig = b.SQ.filter((s) => !(s.stop || s.anchor || s.t === 'pay' || s.t === 'start' || s.t === 'goal')).map((s) => s.id);
+  // どのマスを激アツにするか：ランダム配置なら毎回変える（4つに1つ）
+  let wildIds, pool = WILD_POOL;
+  if (seed) {
+    const r = rng(seed * 7 + 3);
+    wildIds = new Set(shuf(elig.slice(), r).slice(0, Math.floor(elig.length / 4)));
+    pool = shuf(WILD_POOL.slice(), r);
+  } else wildIds = new Set(elig.filter((_, n) => n % 4 === 2));
+  let j = 0;
+  const pre = preSets(b.SQ, b.START_ID);
+  const fits = (ev, id) => !((pre.marry.has(id) && FAMILY_RE.test(ev.text)) || (pre.house.has(id) && HOUSE_RE.test(ev.text)));
   const SQ = b.SQ.map((s) => {
-    if (s.stop || s.anchor || s.t === 'pay' || s.t === 'start' || s.t === 'goal') return s;
+    if (!elig.includes(s.id)) return s;
     const base = { id: s.id, x: s.x, y: s.y, next: s.next, seg: s.seg };
-    if (n++ % 4 === 2) return { ...base, ...decorate(WILD_POOL[j++ % WILD_POOL.length]) };
+    if (wildIds.has(s.id)) {
+      let k = 0; while (k < pool.length && !fits(pool[(j + k) % pool.length], s.id)) k++;
+      const ev = pool[(j + k) % pool.length]; j++;
+      return { ...base, ...decorate(ev) };
+    }
     const f = WILD_SCALE[s.t]; if (!f) return s;
     const o = { ...s };
     if (s.t === 'kidcost') o.per = s.per * f;
@@ -739,18 +762,91 @@ function build({ anchors, segments, regions, landmarks, mapH }) {
 
 // ---------- マップの切り替え ----------
 // life.js は下の SQ などをそのまま使う。useBoard でゲームごとのマップに差しかえる
+const N_DEF = { anchors: N_ANCHORS, segments: N_SEGMENTS, regions: N_REGIONS, landmarks: N_LANDMARKS, mapH: 3340 };
+const DEFS = { normal: N_DEF, long: LONG_DEF };
 export const BOARDS = {
-  normal: { name: 'ふつう', icon: '🛣️', desc: '約110マス。3人で15〜20分くらい', ...build({ anchors: N_ANCHORS, segments: N_SEGMENTS, regions: N_REGIONS, landmarks: N_LANDMARKS, mapH: 3340 }) },
+  normal: { name: 'ふつう', icon: '🛣️', desc: '約110マス。3人で15〜20分くらい', ...build(N_DEF) },
   long: { name: 'ロング', icon: '🗺️', desc: '約250マス。分かれ道が4か所、3人で30分くらいのじっくり人生', ...build(LONG_DEF) },
 };
 export let BOARD_ID = 'normal', WILD = false, SQ, ROADS, REGIONS, LANDMARKS, MAP_H, START_ID, GOAL_ID, SEA_Y;
-const WILD_BOARDS = {};
-// id = マップ、wild = はげしいモード。BOARD_ID は「マップ:モード」（画面のキャッシュ用）
-export function useBoard(id, wild = false) {
+const CACHE = {};
+// id = マップ、wild = はげしいモード、seed = マスの並び（0 = いつも同じ、それ以外 = その番号でランダムに並べる）
+// 同じ seed なら全員の画面で同じ並びになる。BOARD_ID は画面のキャッシュ用の名前
+export function useBoard(id, wild = false, seed = 0) {
   const key = BOARDS[id] ? id : 'normal';
-  const b = wild ? (WILD_BOARDS[key] ||= wildify(BOARDS[key])) : BOARDS[key];
-  BOARD_ID = wild ? `${key}:wild` : key; WILD = !!wild;
-  ({ SQ, ROADS, REGIONS, LANDMARKS, MAP_H, START_ID, GOAL_ID, SEA_Y } = b);
+  const ck = `${key}:${wild ? 'w' : 'n'}:${seed || 0}`;
+  if (!CACHE[ck]) {
+    const base = seed ? { ...BOARDS[key], ...build(randomizeDef(DEFS[key], seed)) } : BOARDS[key];
+    CACHE[ck] = wild ? wildify(base, seed) : base;
+  }
+  BOARD_ID = ck; WILD = !!wild;
+  ({ SQ, ROADS, REGIONS, LANDMARKS, MAP_H, START_ID, GOAL_ID, SEA_Y } = CACHE[ck]);
+}
+
+// =============================================================
+//  マスの並びを毎回ランダムに（リアルのボードゲームにはできないこと）
+//  ・道の形・ストップマス・給料日の位置はそのまま
+//  ・ほかのマスは同じ時期の道どうしで中身を入れかえ、一部は別マップの同じ時期のイベントと交換
+//  ・赤ちゃん・新婚など家族のイベントは結婚より後、リフォームなど家のイベントはマイホームより後にだけ置く
+// =============================================================
+function rng(seed) {
+  let a = seed >>> 0 || 1;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function shuf(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// 道の「時期」：同じグループの道どうしでイベントを交換する
+const GROUP = { univ: 'univ', work: 'work', main: 'adult', main1: 'adult', main2: 'adult', city: 'city', country: 'country', safe: 'safe', risky: 'risky', late: 'late', late1: 'late', late2: 'late', startup: 'startup', hobby: 'hobby', final: 'final' };
+const MIX = 0.4; // 別のイベントに入れかわる割合
+const FAMILY_RE = /赤ちゃん|ふたご|ベビー|新婚|結婚記念|子ども|家族|孫|夫婦/;
+const HOUSE_RE = /リフォーム|家具|屋根|新築|台所|外壁|家が/;
+const isFixed = (ev) => ev.stop || ev.t === 'pay';
+let BANK = null;
+function bank() {
+  if (BANK) return BANK;
+  BANK = {};
+  for (const def of Object.values(DEFS)) for (const seg of def.segments) {
+    const g = GROUP[seg.id] || seg.id, list = (BANK[g] ||= []);
+    for (const ev of seg.sq) if (!isFixed(ev) && !list.some((e) => e.text === ev.text)) list.push(ev);
+  }
+  return BANK;
+}
+function randomizeDef(def, seed) {
+  const r = rng(seed), segs = def.segments;
+  const segOf = (kind) => segs.findIndex((g) => g.sq.some((e) => e.kind === kind));
+  const mS = segOf('marry'), hS = segOf('house');
+  return {
+    ...def,
+    segments: segs.map((seg, si) => {
+      const sq = seg.sq.slice();
+      const slots = sq.map((_, i) => i).filter((i) => !isFixed(sq[i]));
+      const mi = si === mS ? sq.findIndex((e) => e.kind === 'marry') : -1;
+      const hi = si === hS ? sq.findIndex((e) => e.kind === 'house') : -1;
+      const preM = (i) => si < mS || (si === mS && i < mi);
+      const preH = (i) => si < hS || (si === hS && i < hi);
+      const ok = (ev, i) => !((preM(i) && (ev.t === 'kid' || ev.t === 'kidcost' || FAMILY_RE.test(ev.text || ''))) || (preH(i) && HOUSE_RE.test(ev.text || '')));
+      // 中身を選ぶ：もとのイベントの一部を、同じ時期のほかのイベントと入れかえる
+      const own = slots.map((i) => sq[i]);
+      const used = new Set(own.map((e) => e.text));
+      const cands = shuf((bank()[GROUP[seg.id] || seg.id] || []).filter((e) => !used.has(e.text)), r);
+      const pool = shuf(own.map((e) => (r() < MIX && cands.length ? cands.pop() : e)), r);
+      // 置く：制約のあるマス（結婚前・マイホーム前）から先に埋める
+      const order = shuf(slots.slice(), r).sort((a, b) => (preM(b) || preH(b)) - (preM(a) || preH(a)));
+      for (const i of order) {
+        let k = pool.findIndex((e) => ok(e, i));
+        if (k < 0) { // 置けるイベントがない：置けないものを1つ捨てて、候補から置けるものを持ってくる
+          const alt = cands.findIndex((e) => ok(e, i));
+          const drop = () => pool.splice(pool.findIndex((e) => !ok(e, i)), 1);
+          if (alt >= 0) { drop(); sq[i] = cands.splice(alt, 1)[0]; continue; }
+          // 候補も尽きた：同じ時期のイベントから置けるものを選ぶ（同じ道で2回出てもよい）
+          const any = (bank()[GROUP[seg.id] || seg.id] || []).filter((e) => ok(e, i));
+          if (any.length) { drop(); sq[i] = any[Math.floor(r() * any.length)]; continue; }
+          k = 0;
+        }
+        sq[i] = pool.splice(k, 1)[0];
+      }
+      return { ...seg, sq };
+    }),
+  };
 }
 useBoard('normal');
 
